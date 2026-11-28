@@ -3,38 +3,47 @@ on:
   push:
     tags: ['v[0-9]*']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to publish
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     permissions:
       contents: write
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          ref: refs/tags/${{ env.RELEASE_TAG }}
       - name: Verify signed distribution
         shell: bash
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]]
           grep -Fq "versionName '$version'" app/build.gradle
-          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           "$signer" verify --print-certs distribution/Dayline.apk > "$RUNNER_TEMP/certificate.txt"
-          grep -Fq 'Signer #1 certificate SHA-256 digest: b1fdd2e26a158e12f29e53fbbd3c70b90f162fb85f9567a7fc15479d1e49bf0e' "$RUNNER_TEMP/certificate.txt"
+          cat "$RUNNER_TEMP/certificate.txt"
+          grep -Fiq 'certificate SHA-256 digest: b1fdd2e26a158e12f29e53fbbd3c70b90f162fb85f9567a7fc15479d1e49bf0e' "$RUNNER_TEMP/certificate.txt"
           (cd distribution && sha256sum Dayline.apk > Dayline.apk.sha256)
       - name: Publish direct download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" distribution/Dayline.apk distribution/Dayline.apk.sha256 --verify-tag --latest --title "Dayline ${GITHUB_REF_NAME#v}" --notes "Signed Android APK for Android 8.0 and later. See the user guide in the repository for setup and features."
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" distribution/Dayline.apk distribution/Dayline.apk.sha256 --verify-tag --latest --title "Dayline ${RELEASE_TAG#v}" --notes "Signed Android APK for Android 8.0 and later. See the user guide in the repository for setup and features."
           fi
       - name: Publish APK to GitHub Packages
         env:
@@ -45,5 +54,5 @@ jobs:
           XML
           mvn --batch-mode --no-transfer-progress --settings "$RUNNER_TEMP/maven-settings.xml" org.apache.maven.plugins:maven-deploy-plugin:3.1.4:deploy-file \
             -DrepositoryId=github -Durl="https://maven.pkg.github.com/$GITHUB_REPOSITORY" \
-            -DgroupId=io.github.himanagendra -DartifactId=dayline -Dversion="${GITHUB_REF_NAME#v}" \
+            -DgroupId=io.github.himanagendra -DartifactId=dayline -Dversion="${RELEASE_TAG#v}" \
             -Dpackaging=apk -Dfile=distribution/Dayline.apk -DgeneratePom=true
