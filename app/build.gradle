@@ -1,0 +1,18 @@
+plugins { id 'com.android.application' version '8.13.0' }
+android {
+    namespace 'app.dayline.calendar'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'app.dayline.calendar'
+        minSdk 26
+        targetSdk 36
+        testInstrumentationRunner 'app.dayline.calendar.ArchiveChecks'
+        versionCode 3
+        versionName '1.2'
+    }
+    buildTypes { debug { applicationIdSuffix '.qa' } }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
