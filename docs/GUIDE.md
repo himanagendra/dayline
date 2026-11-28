@@ -4,7 +4,7 @@ Start on **Calendar** for a period summary, **People** for a contact’s total, 
 
 ## Read the calendar
 
-Month is the default view. With **Both** selected in Settings, the number on the left under a date is its call count and the value on the right is total minutes and seconds. For example, **3** and **12:08** means three calls totaling 12 minutes and 8 seconds. Missed calls count toward the number of calls and add zero talk time.
+Month is the default view. With **Both** selected in Settings, the number on the left under a date is its call count and the value on the right is hours and minutes. For example, **3** and **1:12** means three calls totaling one hour and 12 whole minutes. Dayline adds the recorded seconds before displaying whole minutes. A total under one minute shows **0:00**. Open the date for durations down to the second. Missed calls count toward the number of calls and add zero talk time.
 
 Tap **Week** for seven dates and their daily totals. Tap a date in either view to open its day. The arrows move one period at a time, the period title opens a date picker, and **Today** returns to the current date. **All time** summarizes the full history available to Dayline. The earliest saved or live call sets the calendar’s lower limit.
 
@@ -33,7 +33,7 @@ Tap **Call log** at the bottom right. Calls appear newest first under date headi
 
 ## Change the appearance
 
-Tap the **gear beside Today**. Select Grove, Black & white, Pure black, Graphite grey, Ocean blue, or Plum & rose. Under **Under each date**, select **Calls only**, **Hours only**, or **Both**. Hours only uses hours, minutes and seconds. Both uses a call count and minutes:seconds. Changes apply immediately and persist when you reopen Dayline.
+Tap the **gear beside Today**. Select Grove, Black & white, Pure black, Graphite grey, Ocean blue, or Plum & rose. Under **Under each date**, select **Calls only**, **Hours only**, or **Both**. Both duration options use hours and minutes in the month and week grids. Changes apply immediately and persist when you reopen Dayline.
 
 ## Keep an archive
 

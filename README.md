@@ -7,7 +7,7 @@ Dayline turns your Android call history into a calendar. See how much time you s
 Android 8.0 or later. Dayline reads your phone’s system call log and processes it on the device. It requests read access to calls and contacts and has no internet permission.
 
 <p>
-  <img src="docs/images/month.png" width="31%" alt="Monthly calendar with call counts and minutes per date">
+  <img src="docs/images/month.png" width="31%" alt="Monthly calendar with call counts and hours and minutes per date">
   <img src="docs/images/day.png" width="31%" alt="One day of fictional calls grouped by caller and sorted by talk time">
   <img src="docs/images/call-log.png" width="31%" alt="Call log showing fictional contacts and a masked unsaved number">
 </p>
@@ -24,9 +24,12 @@ The screenshots use fictional names, masked numbers and generated calls.
 
 ## Install
 
-1. Open the download link on your Android phone and open `Dayline.apk`. If Android asks, allow the browser or file manager you used to install this app.
-2. Open Dayline and allow call-log access. Allow contacts access to display saved names and group a contact’s numbers.
-3. To keep calls beyond your dialer’s retention period, open the gear beside **Today**, select **Back up now**, then turn on **Automatic backup** and choose a time.
+1. On an Android 8.0 or newer phone, tap **Download Dayline for Android** above. Wait until **Dayline.apk** finishes downloading, then open it in Downloads. This single APK includes the app and its interface for all supported processor types.
+2. If Android asks, open **Settings → Allow from this source** for the browser or file manager you used, then return and tap **Install**. If Dayline is already installed, choose **Update** to keep its settings and archive.
+3. Open Dayline and allow call-log access. Allow contacts access to display saved names and group a contact’s numbers.
+4. To keep calls beyond your dialer’s retention period, open the gear beside **Today**, select **Back up now**, then turn on **Automatic backup** and choose a time.
+
+If Android reports an **invalid package** or a **parsing error**, download a fresh copy of **Dayline.apk** from the release link. The checksum and GitHub source ZIP are separate files. If Android reports a **package conflict**, use an update from the same publisher as your installed copy. Uninstalling Dayline removes its internal archive. If a managed device blocks installation, its administrator controls that setting.
 
 Some Android installers or device policies restrict call-log permission. With an authorized Android debugging connection, the signed APK can also be installed with `adb install -r Dayline.apk`.
 

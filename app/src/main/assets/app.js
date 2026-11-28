@@ -67,7 +67,7 @@ async function refreshHistory(){
 function remember(){PhoneApp.saveView(JSON.stringify({state,undo}))}
 function restoreView(saved){try{const v=JSON.parse(saved);Object.assign(state,v.state);undo=v.undo||[];render()}catch(e){}}
 function move(changes,save=false){
-  if(save){undo.push({state:{...state},scroll:scrollArea.scrollTop});if(undo.length>20)undo.shift()}
+  if(save){undo.push({state:Object.assign({},state),scroll:scrollArea.scrollTop});if(undo.length>20)undo.shift()}
   Object.assign(state,{limit:60,logs:false},changes);render();scrollArea.scrollTop=0;
 }
 function goBack(){
@@ -79,11 +79,13 @@ function summary(rows){
   const s={seconds:0,types:{},count:rows.length};
   for(const row of rows){s.seconds+=talk(row);s.types[row[3]]=(s.types[row[3]]||0)+1}return s;
 }
-function hero(rows,title,bars=[]){
+function hero(rows,title,bars=[],calendarTime=false){
   const s=summary(rows),peak=Math.max(1,...bars);
+  const [hours,minutes]=calendarDuration(s.seconds).split(':');
+  const displayedTime=calendarTime?hours+'<small>h</small> '+minutes+'<small>m</small>':duration(s.seconds,true);
   const keys=[1,2,3,...Object.keys(s.types).map(Number).filter(n=>![1,2,3].includes(n))];
   return '<section class="hero" aria-label="'+title+'"><div class="herohead"><span class="eyebrow">'+title+'</span><div class="wave" aria-hidden="true">'+bars.map(n=>'<i style="height:'+Math.round(2+20*Math.sqrt(n/peak))+'px"></i>').join('')+'</div></div>'+
-    '<div class="heroMetrics"><div class="metric"><div class="big" id="talk-time">'+duration(s.seconds,true)+'</div><div class="metricLabel">'+icon('clock')+'Talk time</div></div><div class="metric"><div class="big" id="call-total">'+s.count.toLocaleString()+'</div><div class="metricLabel">'+icon('phone')+'Total calls</div></div></div>'+
+    '<div class="heroMetrics"><div class="metric"><div class="big" id="talk-time">'+displayedTime+'</div><div class="metricLabel">'+icon('clock')+'Talk time</div></div><div class="metric"><div class="big" id="call-total">'+s.count.toLocaleString()+'</div><div class="metricLabel">'+icon('phone')+'Total calls</div></div></div>'+
     '<div class="herofoot">'+keys.map(n=>'<span class="key '+(n===3?'missed':'')+'">'+icon(glyph(n))+'<b>'+(s.types[n]||0).toLocaleString()+'</b> '+typeLabel(n)+'</span>').join('')+'</div></section>';
 }
 function grouped(rows){
@@ -123,10 +125,13 @@ function dayView(rows){
     '<div class="card">'+(rows.length?groups.slice(0,state.limit).map(g=>row(g,true)).join('')+more(groups.length):empty('No calls this day','Choose another date to see its calls.'))+'</div>'+
     (rows.length?section('Call timeline','<button class="more" data-do="logs">'+(state.logs?'Hide':'Show calls')+icon('down')+'</button>')+(state.logs?logs(rows):''):'');
 }
+function calendarDuration(seconds){
+  const minutes=Math.floor(seconds/60);
+  return Math.floor(minutes/60)+':'+String(minutes%60).padStart(2,'0');
+}
 function calendarCell(d,month,weekly){
   const key=dateKey(d), totals=summary(byDay.get(key)||[]);
-  const secs=String(totals.seconds%60).padStart(2,'0');
-  const elapsed=options.metric==='hours'?Math.floor(totals.seconds/3600)+':'+String(Math.floor(totals.seconds%3600/60)).padStart(2,'0')+':'+secs:Math.floor(totals.seconds/60)+':'+secs;
+  const elapsed=calendarDuration(totals.seconds);
   const values=options.metric==='calls'?[totals.count]:options.metric==='hours'?[elapsed]:[totals.count,elapsed];
   const digits=values.join('').length;
   const label=fmt(d,{month:'long',day:'numeric',year:'numeric'})+', '+plural(totals.count,'call')+', '+duration(totals.seconds)+' talk time';
@@ -135,7 +140,7 @@ function calendarCell(d,month,weekly){
 function metricLegend(){
   const entries=[];
   if(options.metric!=='hours')entries.push(icon('phone')+' Calls');
-  if(options.metric!=='calls')entries.push(icon('clock')+(options.metric==='hours'?' Hr:min:sec':' Min:sec'));
+  if(options.metric!=='calls')entries.push(icon('clock')+' Hr:min');
   return '<span class="legend">'+entries.join(' · ')+'</span>';
 }
 function calendar(){
@@ -147,14 +152,14 @@ function calendar(){
   const controls='<div class="period"><button class="periodTitle" data-do="date" aria-label="Choose date, '+title+'">'+title+icon('down')+'</button><div class="arrows">'+[-1,1].map(n=>'<button class="iconbtn" '+(canStep(n)?'':'disabled ')+'data-step="'+n+'" aria-label="'+(n<0?'Previous ':'Next ')+mode+'">'+icon(n<0?'left':'right')+'</button>').join('')+'</div></div>';
   let body='<div class="header">'+brand+'<div class="headActions"><button class="pill" data-do="history">'+icon('clock')+'All time</button><button class="pill" data-do="today">'+icon('calendar')+'Today</button><button class="iconbtn gear" data-do="settings" aria-label="Settings">'+icon('settings')+'</button></div></div>'+
     '<div class="segment" aria-label="Calendar view">'+['month','week','day'].map(m=>'<button data-mode="'+m+'" aria-pressed="'+(m===mode)+'">'+m[0].toUpperCase()+m.slice(1)+'</button>').join('')+'</div>'+controls+
-    hero(rows,{month:'Month in review',week:'Week in review',day:'Day in review'}[mode],buckets.map(b=>summary(b).seconds))+contactNotice();
+    hero(rows,{month:'Month in review',week:'Week in review',day:'Day in review'}[mode],buckets.map(b=>summary(b).seconds),true)+contactNotice();
   if(mode==='day')return body+dayView(rows);
   if(mode==='month'){
     const start=monday(first),offset=(first.getDay()+6)%7,cellCount=Math.ceil((offset+length)/7)*7;
     body+=section('Call calendar',metricLegend())+'<div class="card cal"><div class="weekdays">'+Array.from({length:7},(_,i)=>'<span>'+fmt(step(start,i),{weekday:'short'})+'</span>').join('')+'</div><div class="grid">'+Array.from({length:cellCount},(_,i)=>calendarCell(step(start,i),d.getMonth(),false)).join('')+'</div></div>';
   }else{
     body+=section('This week',metricLegend())+'<div class="card cal week"><div class="grid">'+days.map(x=>calendarCell(x,d.getMonth(),true)).join('')+'</div></div>'+
-      section('Daily totals')+'<div class="card">'+days.map((x,i)=>'<button '+(dateKey(x)!==clampDate(dateKey(x))?'disabled ':'')+'class="row" data-date="'+dateKey(x)+'"><span class="weekDate"><strong>'+fmt(x,{weekday:'long'})+'</strong><small>'+plural(buckets[i].length,'call')+'</small></span><span class="end">'+duration(summary(buckets[i]).seconds)+icon('right')+'</span></button>').join('')+'</div>';
+      section('Daily totals','<small>Hr:min</small>')+'<div class="card">'+days.map((x,i)=>'<button '+(dateKey(x)!==clampDate(dateKey(x))?'disabled ':'')+'class="row" data-date="'+dateKey(x)+'"><span class="weekDate"><strong>'+fmt(x,{weekday:'long'})+'</strong><small>'+plural(buckets[i].length,'call')+'</small></span><span class="end">'+calendarDuration(summary(buckets[i]).seconds)+icon('right')+'</span></button>').join('')+'</div>';
   }
   const top=sortGroups(grouped(rows),'duration').slice(0,3);
   return body+section('Most talk time','<small>This '+mode+'</small>')+'<div class="card">'+(top.length?top.map(g=>row(g)).join(''):empty('No calls this '+mode,'Browse another period or tap a date.'))+'</div>';
