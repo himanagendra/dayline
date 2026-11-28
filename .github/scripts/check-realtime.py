@@ -1,105 +1,120 @@
-"""Exercise the shipped APK and Android call provider on the disposable CI emulator."""
+"""Check the signed release on a disposable emulator with a real Android call provider."""
 import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
 
 PACKAGE = "app.dayline.calendar"
+WATCH_IDS = (72351, 72352)
+
 
 def adb(*args):
-    return subprocess.check_output(["adb", *map(str, args)], text=True, timeout=30)
+    return subprocess.check_output(["adb", *map(str, args)], text=True,
+                                   stderr=subprocess.STDOUT, timeout=30)
 
-def tree():
-    adb("shell","uiautomator","dump","/sdcard/dayline-ui.xml")
-    return ET.fromstring(adb("exec-out","cat","/sdcard/dayline-ui.xml"))
 
-def find(text, clickable=False):
-    labels=[]
-    for _ in range(10):
-        try:
-            nodes=list(tree().iter("node"))
-        except ET.ParseError:
-            time.sleep(.5)
-            continue
-        labels=[(n.get("content-desc") or n.get("text") or "") for n in nodes]
-        matches=[n for n in nodes if any(text in n.get(k,"") for k in ("content-desc","text"))]
-        if clickable:
-            matches=[n for n in matches if n.get("clickable")=="true" and n.get("enabled")=="true"]
-        if matches:
-            return next((n for n in matches if text in [n.get("text"),n.get("content-desc")]),matches[0])
-        if text=="Real-time backup":scroll()
+def nodes():
+    adb("shell", "uiautomator", "dump", "/sdcard/dayline-ui.xml")
+    return list(ET.fromstring(adb("exec-out", "cat", "/sdcard/dayline-ui.xml")).iter("node"))
+
+
+def bounds(node):
+    return tuple(map(int, re.findall(r"-?\d+", node.get("bounds"))))
+
+
+def find(label, for_tap=False):
+    for _ in range(12):
+        screen = nodes()
+        matches = [n for n in screen if any(label in n.get(k, "") for k in ("content-desc", "text"))]
+        if not for_tap and matches:
+            return matches[0]
+        for n in matches:
+            if n.get("clickable") != "true" or n.get("enabled") != "true":
+                continue
+            if label not in (n.get("text"), n.get("content-desc")):
+                continue
+            x1, y1, x2, y2 = bounds(n)
+            # WebView exposes offscreen switch nodes as a zero- or one-pixel rectangle.
+            if x2 - x1 >= 8 and y2 - y1 >= 12:
+                return n
+        if label == "Real-time backup":
+            w, h = map(int, re.findall(r"\d+", adb("shell", "wm", "size").splitlines()[-1]))
+            adb("shell", "input", "swipe", w // 2, h * 2 // 3, w // 2, h // 3, 700)
         time.sleep(.5)
-    raise AssertionError(f"Missing control: {text}; synthetic emulator screen: {labels}")
+    raise AssertionError("Control unavailable: " + label)
 
-def tap(text):
-    node=find(text,True)
-    left,top,right,bottom=map(int,re.findall(r"\d+",node.get("bounds")))
-    print("Tap",text,node.get("class"),node.get("bounds"),flush=True)
-    adb("shell","input","tap",(left+right)//2,(top+bottom)//2)
+
+def tap(label):
+    x1, y1, x2, y2 = bounds(find(label, for_tap=True))
+    adb("shell", "input", "tap", (x1 + x2) // 2, (y1 + y2) // 2)
     time.sleep(.6)
 
-def scroll():
-    w,h=map(int,re.findall(r"\d+",adb("shell","wm","size").splitlines()[-1]))
-    adb("shell","input","swipe",w//2,h*2//3,w//2,h//3,700)
-    time.sleep(.8)
 
-assert adb("shell","getprop","ro.kernel.qemu").strip() == "1", "Emulator only"
-adb("shell","pm","grant",PACKAGE,"android.permission.READ_PHONE_STATE")
-tap("Settings")
-find("Under each date")
-tap("Real-time backup")
-time.sleep(2)
-armed=False
-for job in (72351,72352):
-    check=subprocess.run(["adb","shell","cmd","jobscheduler","get-job-state",PACKAGE,str(job)],capture_output=True,text=True)
-    if check.returncode==0:armed=True
-if not armed:
-    print("Synthetic emulator UI after tap:", [(n.get("text"),n.get("content-desc"),n.get("bounds"),n.get("checked")) for n in tree().iter("node") if n.get("text") or n.get("content-desc")],flush=True)
-    # A WebView may report accessibility bounds for a control behind the fixed bottom bar.
-    scroll()
+def watching():
+    return any(subprocess.run(["adb", "shell", "cmd", "jobscheduler", "get-job-state", PACKAGE, str(j)],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+               for j in WATCH_IDS)
+
+
+def wait_for_watch(enabled):
+    for _ in range(10):
+        if watching() == enabled:
+            return
+        time.sleep(.5)
+    raise AssertionError(f"Expected backup monitoring enabled={enabled}")
+
+
+def provider(operation, *args):
+    result = adb("shell", "content", operation, "--uri", "content://call_log/calls", *args)
+    if "Error" in result or "Exception" in result:
+        raise AssertionError(result)
+
+
+def add_corrected_call():
+    stamp = str(int(time.time() * 1000) - 3600000)
+    provider("insert", "--bind", "number:s:5550101", "--bind", "date:l:" + stamp,
+             "--bind", "duration:l:0", "--bind", "type:i:2", "--bind", "presentation:i:1")
+    time.sleep(5)
+    provider("update", "--where", "date=" + stamp, "--bind", "duration:l:487")
+
+
+def main():
+    assert adb("shell", "getprop", "ro.kernel.qemu").strip() == "1", "Emulator only"
+    api = int(adb("shell", "getprop", "ro.build.version.sdk"))
+    adb("shell", "pm", "grant", PACKAGE, "android.permission.READ_PHONE_STATE")
+    tap("Settings")
+    find("Under each date")
     tap("Real-time backup")
+    wait_for_watch(True)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+
+    # The virtual modem generates a missed call and ring/disconnect broadcasts on both phones.
+    assert "OK" in adb("emu", "gsm", "call", "5550107")
     time.sleep(3)
-    assert any(subprocess.run(["adb","shell","cmd","jobscheduler","get-job-state",PACKAGE,str(j)],capture_output=True).returncode==0 for j in (72351,72352)), "Real-time backup was not armed"
-adb("shell","input","keyevent","KEYCODE_HOME")
+    assert "OK" in adb("emu", "gsm", "cancel", "5550107")
+    time.sleep(4)
+    if api >= 35:
+        # This test image also lets the shell simulate a dialer correcting an existing row.
+        add_corrected_call()
+    time.sleep(20)
 
-# Use the emulator modem to exercise ring and disconnect broadcasts without a network call.
-adb("emu","gsm","call","5550107")
-time.sleep(3)
-adb("emu","gsm","cancel","5550107")
-time.sleep(4)
+    # Revocation kills Dayline. Anything visible after relaunch came from its local archive.
+    adb("shell", "pm", "revoke", PACKAGE, "android.permission.READ_CALL_LOG")
+    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    tap("Call log")
+    tap("Missed")
+    find("1 call · Latest first")
+    if api >= 35:
+        tap("Outgoing")
+        find("8m 7s")
+        find("1 call · Latest first")
+    tap("Calendar")
+    tap("Settings")
+    find("Last ring detected")
+    tap("Real-time backup")
+    wait_for_watch(False)
+    print("Verified background call capture, offline archive and backup switch on Android API", api)
 
-# Delayed writes and corrections also occur without telephony broadcasts (e.g. a dialer update).
-# These two unmistakable test rows must survive revocation of access to the live collection.
-uri = "content://call_log/calls"
-stamp = int(time.time() * 1000) - 3600000
-for i, kind in enumerate([3, 2]):
-    result = adb("shell","content","insert","--uri",uri,
-        "--bind","number:s:555010"+str(i),"--bind","date:l:"+str(stamp+i),
-        "--bind","duration:l:0","--bind","type:i:"+str(kind),"--bind","presentation:i:1")
-    assert "Error" not in result, result
-time.sleep(5)
-result = adb("shell","content","update","--uri",uri,"--where","date="+str(stamp+1),"--bind","duration:l:487")
-assert "Error" not in result, result
-time.sleep(18)
-print("Synthetic provider rows:",adb("shell","content","query","--uri",uri,"--projection","date:type:duration"),flush=True)
-print("Backup jobs:",subprocess.check_output(["adb","shell","dumpsys","jobscheduler",PACKAGE],text=True)[-8000:],flush=True)
 
-adb("shell","pm","revoke",PACKAGE,"android.permission.READ_CALL_LOG")
-adb("shell","am","start","-W","-n",PACKAGE+"/.MainActivity")
-tap("Call log")
-tap("Outgoing")
-find("8m 7s")
-assert find("1 call · Latest first") is not None
-tap("Missed")
-find("5550100")
-tap("Calendar")
-tap("Settings")
-find("Under each date")
-find("Last ring detected")
-tap("Real-time backup")
-time.sleep(1)
-# Both alternating content watchers must be removed when disabled.
-for job in (72351,72352):
-    result=subprocess.run(["adb","shell","cmd","jobscheduler","get-job-state",PACKAGE,str(job)],capture_output=True,text=True)
-    assert "waiting" not in result.stdout and "ready" not in result.stdout
-print("Verified ringing, archived missed/outgoing calls, late duration update, deduplication, and disable.")
+if __name__ == "__main__":
+    main()
