@@ -6,11 +6,12 @@ Start on **Calendar** for a period summary, **People** for a contact’s total, 
 
 Month is the default view. With **Both** selected in Settings, the number on the left under a date is its call count and the value on the right is hours and minutes. For example, **3** and **1:12** means three calls totaling one hour and 12 whole minutes. Dayline adds the recorded seconds before displaying whole minutes. A total under one minute shows **0:00**. Open the date for durations down to the second. Missed calls count toward the number of calls and add zero talk time.
 
-Tap **Week** for seven dates and their daily totals. Tap a date in either view to open its day. The arrows move one period at a time, the period title opens a date picker, and **Today** returns to the current date. **All time** summarizes the full history available to Dayline. The earliest saved or live call sets the calendar’s lower limit.
+Tap **Week** for seven dates and their daily totals. Tap a date in either view to open its day. The arrows skip days, weeks and months with no calls. Tap the period title to choose a year and month from your history. Only dates with live or archived calls can be selected, including dates with missed calls. **Today** returns to today when it has calls. Otherwise **Latest call** returns to the most recent date with a call. **All time** summarizes the full history available to Dayline.
 
 <p>
-  <img src="images/month.png" width="43%" alt="Month view showing a count and duration underneath each date">
-  <img src="images/week.png" width="43%" alt="Week view with daily totals">
+  <img src="images/month.png" width="30%" alt="Month view showing a count and duration underneath each date">
+  <img src="images/week.png" width="30%" alt="Week view with daily totals">
+  <img src="images/choose-date.png" width="30%" alt="Choose a date from months and years with calls">
 </p>
 
 ## See who you talked to

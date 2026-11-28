@@ -36,17 +36,20 @@ let state={tab:'calendar',mode:'month',date:today(),sort:'time',profile:null,sea
 let undo=[], generation=0;
 let options={};
 function readOptions(){options=JSON.parse(PhoneApp.options());document.documentElement.dataset.theme=options.theme||'grove'}
-function bounds(){
-  const now=today(), oldest=all.length?dateKey(new Date(all[all.length-1][1])):now;
-  const latest=all.length?dateKey(new Date(all[0][1])):now;
-  return [oldest<now?oldest:now,latest>now?latest:now];
+let callDays=[], callMonths=[];
+function availableDate(key){
+  if(byDay.has(key))return key;
+  for(let i=callDays.length-1;i>=0;i--)if(callDays[i]<=key)return callDays[i];
+  return callDays[0]||today();
 }
-function clampDate(key){const [lo,hi]=bounds();return key<lo?lo:key>hi?hi:key}
-function canStep(n){
-  const d=dateOf(state.date), [lo,hi]=bounds(), bound=dateOf(n<0?lo:hi);
-  if(state.mode==='month')return dateKey(monthStart(d))!==dateKey(monthStart(bound));
-  if(state.mode==='week')return dateKey(monday(d))!==dateKey(monday(bound));
-  return state.date!==dateKey(bound);
+function adjacentDate(direction){
+  const d=dateOf(state.date);
+  if(state.mode==='day')return callDays[callDays.indexOf(state.date)+direction];
+  const first=state.mode==='month'?monthStart(d):monday(d);
+  const last=state.mode==='month'?new Date(d.getFullYear(),d.getMonth()+1,0,12):step(first,6);
+  if(direction>0)return callDays.find(key=>key>dateKey(last));
+  const before=dateKey(first);
+  for(let i=callDays.length-1;i>=0;i--)if(callDays[i]<before)return callDays[i];
 }
 function index(data){
   people=new Map((data.people||[]).map(p=>[p.id,p]));byPerson=new Map();byDay=new Map();all=data.calls||[];
@@ -55,6 +58,8 @@ function index(data){
     if(!byDay.has(key))byDay.set(key,[]);byDay.get(key).push(row);
     if(!byPerson.has(row[0]))byPerson.set(row[0],[]);byPerson.get(row[0]).push(row);
   }
+  callDays=Array.from(byDay.keys()).sort();
+  callMonths=Array.from(new Set(callDays.map(key=>key.slice(0,7))));
 }
 async function refreshHistory(){
   const seq=++generation;
@@ -74,7 +79,7 @@ function goBack(){
   if(undo.length){const prev=undo.pop();state=prev.state;render();scrollArea.scrollTop=prev.scroll;return true}
   if(state.tab!=='calendar'||state.profile){move({tab:'calendar',profile:null});return true}return false;
 }
-function chooseDate(y,m,d){move({date:dateKey(new Date(y,m,d,12)),mode:'day',tab:'calendar',profile:null},true)}
+
 function summary(rows){
   const s={seconds:0,types:{},count:rows.length};
   for(const row of rows){s.seconds+=talk(row);s.types[row[3]]=(s.types[row[3]]||0)+1}return s;
@@ -131,11 +136,14 @@ function calendarDuration(seconds){
 }
 function calendarCell(d,month,weekly){
   const key=dateKey(d), totals=summary(byDay.get(key)||[]);
+  if(!weekly && d.getMonth()!==month)return '<span class="cell blank" aria-hidden="true"></span>';
+  const weekday=weekly?'<span class="wday">'+fmt(d,{weekday:'short'})+'</span>':'';
+  if(!totals.count)return '<button class="cell noCalls" disabled aria-label="'+fmt(d,{month:'long',day:'numeric'})+', no calls">'+weekday+'<span>'+d.getDate()+'</span></button>';
   const elapsed=calendarDuration(totals.seconds);
   const values=options.metric==='calls'?[totals.count]:options.metric==='hours'?[elapsed]:[totals.count,elapsed];
   const digits=values.join('').length;
   const label=fmt(d,{month:'long',day:'numeric',year:'numeric'})+', '+plural(totals.count,'call')+', '+duration(totals.seconds)+' talk time';
-  return '<button '+(key!==clampDate(key)?'disabled ':'')+'class="cell '+(d.getMonth()!==month&&!weekly?'out ':'')+(totals.count?'has ':'')+(key===today()?'today ':'')+(key===state.date?'selected':'')+'" data-date="'+key+'" aria-label="'+esc(label)+'">'+(weekly?'<span class="wday">'+fmt(d,{weekday:'short'})+'</span>':'')+'<span>'+d.getDate()+'</span><span class="cellMetrics '+(values.length===1?'single':'')+'" style="--digits:'+digits+'">'+values.map(v=>'<span>'+v+'</span>').join('')+'</span></button>';
+  return '<button class="cell has '+(key===today()?'today ':'')+(key===state.date?'selected':'')+'" data-date="'+key+'" aria-label="'+esc(label)+'">'+weekday+'<span>'+d.getDate()+'</span><span class="cellMetrics '+(values.length===1?'single':'')+'" style="--digits:'+digits+'">'+values.map(v=>'<span>'+v+'</span>').join('')+'</span></button>';
 }
 function metricLegend(){
   const entries=[];
@@ -143,23 +151,44 @@ function metricLegend(){
   if(options.metric!=='calls')entries.push(icon('clock')+' Hr:min');
   return '<span class="legend">'+entries.join(' · ')+'</span>';
 }
+function monthGrid(first){
+  const start=monday(first);
+  const length=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();
+  const cells=Math.ceil(((first.getDay()+6)%7+length)/7)*7;
+  const weekdays=Array.from({length:7},(_,i)=>'<span>'+fmt(step(start,i),{weekday:'short'})+'</span>').join('');
+  const dates=Array.from({length:cells},(_,i)=>calendarCell(step(start,i),first.getMonth(),false)).join('');
+  return '<div class="card cal"><div class="weekdays">'+weekdays+'</div><div class="grid">'+dates+'</div></div>';
+}
+function datePicker(){
+  const month=state.picker, year=month.slice(0,4), index=callMonths.indexOf(month);
+  const first=dateOf(month+'-01');
+  const opt=(value,label,current)=>'<option value="'+value+'"'+(value===current?' selected':'')+'>'+label+'</option>';
+  const years=Array.from(new Set(callMonths.map(key=>key.slice(0,4))));
+  const months=callMonths.filter(key=>key.slice(0,4)===year);
+  return '<button class="back" data-do="back">'+icon('left')+'Back</button><h1>Choose a date</h1>'+
+    '<div class="pickerFields"><label>Month<select id="pickMonth">'+months.map(key=>opt(key,fmt(dateOf(key+'-01'),{month:'long'}),month)).join('')+'</select></label>'+
+    '<label>Year<select id="pickYear">'+years.map(key=>opt(key,key,year)).join('')+'</select></label></div>'+
+    '<div class="period"><h2>'+fmt(first,{month:'long',year:'numeric'})+'</h2><div class="arrows">'+[-1,1].map(n=>
+      '<button class="iconbtn" data-month-step="'+n+'" aria-label="'+(n<0?'Previous':'Next')+' month with calls" '+(callMonths[index+n]?'':'disabled')+'>'+icon(n<0?'left':'right')+'</button>').join('')+'</div></div>'+
+    monthGrid(first)+'<div class="pickerNote">'+metricLegend()+'<p>Only dates with calls can be selected.</p></div>';
+}
 function calendar(){
   const d=dateOf(state.date), mode=state.mode, first=mode==='month'?monthStart(d):mode==='week'?monday(d):d;
   const length=mode==='month'?new Date(d.getFullYear(),d.getMonth()+1,0).getDate():mode==='week'?7:1;
   const days=Array.from({length},(_,i)=>step(first,i)), buckets=days.map(d=>byDay.get(dateKey(d))||[]);
   const rows=[].concat(...buckets);
   const title=mode==='month'?fmt(d,{month:'long',year:'numeric'}):mode==='day'?fmt(d,{weekday:'short',day:'numeric',month:'short',year:'numeric'}):fmt(first,{month:'short',day:'numeric'})+' – '+fmt(days[6],{day:'numeric',month:'short',year:'numeric'});
-  const controls='<div class="period"><button class="periodTitle" data-do="date" aria-label="Choose date, '+title+'">'+title+icon('down')+'</button><div class="arrows">'+[-1,1].map(n=>'<button class="iconbtn" '+(canStep(n)?'':'disabled ')+'data-step="'+n+'" aria-label="'+(n<0?'Previous ':'Next ')+mode+'">'+icon(n<0?'left':'right')+'</button>').join('')+'</div></div>';
-  let body='<div class="header">'+brand+'<div class="headActions"><button class="pill" data-do="history">'+icon('clock')+'All time</button><button class="pill" data-do="today">'+icon('calendar')+'Today</button><button class="iconbtn gear" data-do="settings" aria-label="Settings">'+icon('settings')+'</button></div></div>'+
+  const controls='<div class="period"><button class="periodTitle" data-do="date" '+(callDays.length?'':'disabled ')+'aria-label="Choose date, '+title+'">'+title+icon('down')+'</button><div class="arrows">'+[-1,1].map(n=>'<button class="iconbtn" '+(adjacentDate(n)?'':'disabled ')+'data-step="'+n+'" aria-label="'+(n<0?'Previous ':'Next ')+mode+'">'+icon(n<0?'left':'right')+'</button>').join('')+'</div></div>';
+  let body='<div class="header">'+brand+'<div class="headActions"><button class="pill" data-do="history">'+icon('clock')+'All time</button><button class="pill" data-do="today" '+(callDays.length?'':'disabled')+'>'+icon('calendar')+(byDay.has(today())?'Today':'Latest call')+'</button><button class="iconbtn gear" data-do="settings" aria-label="Settings">'+icon('settings')+'</button></div></div>'+
     '<div class="segment" aria-label="Calendar view">'+['month','week','day'].map(m=>'<button data-mode="'+m+'" aria-pressed="'+(m===mode)+'">'+m[0].toUpperCase()+m.slice(1)+'</button>').join('')+'</div>'+controls+
     hero(rows,{month:'Month in review',week:'Week in review',day:'Day in review'}[mode],buckets.map(b=>summary(b).seconds),true)+contactNotice();
+  if(!callDays.length)return body+section('Call calendar')+'<div class="card">'+empty('No calls yet','Dates become available when your phone or archive contains a call.')+'</div>';
   if(mode==='day')return body+dayView(rows);
   if(mode==='month'){
-    const start=monday(first),offset=(first.getDay()+6)%7,cellCount=Math.ceil((offset+length)/7)*7;
-    body+=section('Call calendar',metricLegend())+'<div class="card cal"><div class="weekdays">'+Array.from({length:7},(_,i)=>'<span>'+fmt(step(start,i),{weekday:'short'})+'</span>').join('')+'</div><div class="grid">'+Array.from({length:cellCount},(_,i)=>calendarCell(step(start,i),d.getMonth(),false)).join('')+'</div></div>';
+    body+=section('Call calendar',metricLegend())+monthGrid(first);
   }else{
     body+=section('This week',metricLegend())+'<div class="card cal week"><div class="grid">'+days.map(x=>calendarCell(x,d.getMonth(),true)).join('')+'</div></div>'+
-      section('Daily totals','<small>Hr:min</small>')+'<div class="card">'+days.map((x,i)=>'<button '+(dateKey(x)!==clampDate(dateKey(x))?'disabled ':'')+'class="row" data-date="'+dateKey(x)+'"><span class="weekDate"><strong>'+fmt(x,{weekday:'long'})+'</strong><small>'+plural(buckets[i].length,'call')+'</small></span><span class="end">'+calendarDuration(summary(buckets[i]).seconds)+icon('right')+'</span></button>').join('')+'</div>';
+      section('Daily totals','<small>Hr:min</small>')+'<div class="card">'+days.map((x,i)=>'<button '+(!byDay.has(dateKey(x))?'disabled ':'')+'class="row" data-date="'+dateKey(x)+'"><span class="weekDate"><strong>'+fmt(x,{weekday:'long'})+'</strong><small>'+plural(buckets[i].length,'call')+'</small></span><span class="end">'+calendarDuration(summary(buckets[i]).seconds)+icon('right')+'</span></button>').join('')+'</div>';
   }
   const top=sortGroups(grouped(rows),'duration').slice(0,3);
   return body+section('Most talk time','<small>This '+mode+'</small>')+'<div class="card">'+(top.length?top.map(g=>row(g)).join(''):empty('No calls this '+mode,'Browse another period or tap a date.'))+'</div>';
@@ -238,30 +267,37 @@ function render(){
     const perm=data.status==='permission';
     app.innerHTML='<div class="permission">'+brand+'<h1>'+(perm?'Your call calendar':'Call history unavailable')+'</h1><p>'+(perm?'Allow call history to see when you called and how long you talked. Contacts permission shows saved names and groups a person’s numbers. Everything stays on this phone.':'Android could not open your call history. Check call log access in the app permissions and try again.')+'</p><button class="primary" data-do="'+(perm?'permissions':'retry')+'">'+(perm?'Connect call history':'Try again')+'</button> <button class="iconbtn" data-do="settings" aria-label="Settings">'+icon('settings')+'</button></div>';return;
   }
-  state.date=clampDate(state.date);
-  app.innerHTML=state.settings?settingsScreen():state.profile&&people.has(state.profile)?profile():state.tab==='people'?peopleScreen():state.tab==='list'?fullLog():state.overview?allTime():calendar();
+  state.date=availableDate(state.date);
+  if(state.picker && !callMonths.includes(state.picker))state.picker=callDays.length?state.date.slice(0,7):null;
+  app.innerHTML=state.picker?datePicker():state.settings?settingsScreen():state.profile&&people.has(state.profile)?profile():state.tab==='people'?peopleScreen():state.tab==='list'?fullLog():state.overview?allTime():calendar();
   nav.innerHTML=['calendar','people','list'].map(t=>'<button class="navItem" data-tab="'+t+'" '+(state.tab===t?'aria-current="page"':'')+'><span class="navIcon">'+icon(t)+'</span>'+(t==='calendar'?'Calendar':t==='list'?'Call log':'People')+'</button>').join('');
   remember();
 }
+document.addEventListener('change',e=>{
+  if(e.target.id!=='pickYear' && e.target.id!=='pickMonth')return;
+  const id=e.target.id;
+  state.picker=id==='pickYear'?callMonths.find(key=>key.slice(0,4)===e.target.value):e.target.value;
+  render();document.getElementById(id).focus();
+});
 document.addEventListener('input',e=>{if(e.target.id==='search'){state.search=e.target.value;state.limit=60;document.querySelector('#results').innerHTML=peopleResults();remember()}});
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const a=b.dataset;
-  if(a.tab){undo=[];move({tab:a.tab,profile:null,overview:false,settings:false});return}
+  if(a.tab){undo=[];move({tab:a.tab,profile:null,overview:false,settings:false,picker:null});return}
   if(a.theme||a.metric){const key=a.theme?'theme':'metric';PhoneApp.preference(key,a[key]);readOptions();render();return}
   if(a.filter!==undefined){move({filter:Number(a.filter)});return}
   if(a.person){move({profile:a.person},true);return}
   if(a.mode){move({mode:a.mode});return}
-  if(a.date){move({date:a.date,mode:'day'},true);return}
+  if(a.date && byDay.has(a.date)){move({date:a.date,mode:'day',picker:null},!state.picker);return}
+  if(a.monthStep){
+    const month=callMonths[callMonths.indexOf(state.picker)+Number(a.monthStep)];
+    if(month){state.picker=month;render()}
+    return;
+  }
   if(a.scope){move({scope:a.scope});return}
   if(a.sort){state.sort=a.sort;render();return}
-  const d=dateOf(state.date);
   if(a.step){
-    const n=Number(a.step);if(!canStep(n))return;
-    if(state.mode==='month'){
-      const next=new Date(d.getFullYear(),d.getMonth()+n,1,12);
-      next.setDate(Math.min(d.getDate(),new Date(next.getFullYear(),next.getMonth()+1,0).getDate()));
-      move({date:dateKey(next)});
-    }else move({date:dateKey(step(d,n*(state.mode==='week'?7:1)))});
+    const key=adjacentDate(Number(a.step));
+    if(key)move({date:key});
     return;
   }
   switch(a.do){
@@ -272,8 +308,8 @@ document.addEventListener('click',e=>{
     case 'exportCopy':PhoneApp.exportCopy();break;
     case 'shareApp':PhoneApp.shareApp();break;
     case 'history':move({overview:true},true);break;
-    case 'today':move({date:today()});break;
-    case 'date':PhoneApp.date(d.getFullYear(),d.getMonth(),d.getDate(),...bounds());break;
+    case 'today':if(callDays.length)move({date:byDay.has(today())?today():callDays[callDays.length-1]});break;
+    case 'date':if(callDays.length)move({picker:state.date.slice(0,7)},true);break;
     case 'back':goBack();break;
     case 'more':state.limit+=60;render();break;
     case 'logs':state.logs=!state.logs;render();break;

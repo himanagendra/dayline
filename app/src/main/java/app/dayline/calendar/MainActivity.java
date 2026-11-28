@@ -9,8 +9,6 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.widget.Toast;
 import java.time.LocalDate;
-import java.time.ZoneId;
-import android.app.DatePickerDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.ContentObserver;
@@ -214,16 +212,6 @@ public class MainActivity extends Activity {
                 }
                 if (blocked) startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
                 else requestPermissions(needed.toArray(new String[0]), 1);
-            });
-        }
-        @JavascriptInterface public void date(int year,int month,int day,String first,String last){
-            runOnUiThread(()->{
-                DatePickerDialog dialog=new DatePickerDialog(MainActivity.this,dialogTheme(),(v,y,m,d)->
-                        web.evaluateJavascript("chooseDate("+y+","+m+","+d+")",null),year,month,day);
-                ZoneId zone=ZoneId.systemDefault();
-                dialog.getDatePicker().setMinDate(LocalDate.parse(first).atStartOfDay(zone).toInstant().toEpochMilli());
-                dialog.getDatePicker().setMaxDate(LocalDate.parse(last).atTime(23,59,59).atZone(zone).toInstant().toEpochMilli());
-                dialog.show();
             });
         }
         @JavascriptInterface public void saveView(String value) { viewState = value; }
