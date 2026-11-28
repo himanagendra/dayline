@@ -10,19 +10,27 @@ def adb(*args):
     return subprocess.check_output(["adb", *map(str, args)], text=True, timeout=30)
 
 def tree():
-    output = adb("exec-out", "uiautomator", "dump", "/dev/stdout")
-    return ET.fromstring(output.split("</hierarchy>")[0] + "</hierarchy>")
+    adb("shell","uiautomator","dump","/sdcard/dayline-ui.xml")
+    return ET.fromstring(adb("exec-out","cat","/sdcard/dayline-ui.xml"))
 
-def find(text):
-    for _ in range(6):
-        for node in tree().iter("node"):
-            if any(text in node.get(key, "") for key in ("content-desc", "text")):
-                return node
+def find(text, clickable=False):
+    labels=[]
+    for _ in range(8):
+        try:
+            nodes=list(tree().iter("node"))
+        except ET.ParseError:
+            time.sleep(.5)
+            continue
+        labels=[(n.get("content-desc") or n.get("text") or "") for n in nodes]
+        matches=[n for n in nodes if any(text in n.get(k,"") for k in ("content-desc","text"))]
+        if clickable:
+            matches=[n for n in matches if n.get("clickable")=="true" and n.get("enabled")=="true"]
+        if matches:return matches[0]
         time.sleep(.5)
-    raise AssertionError("Missing control: " + text)
+    raise AssertionError(f"Missing control: {text}; synthetic emulator screen: {labels}")
 
 def tap(text):
-    node = find(text)
+    node = find(text,True)
     left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
     adb("shell", "input", "tap", (left + right) // 2, (top + bottom) // 2)
 
@@ -36,6 +44,7 @@ tap("Settings")
 scroll()
 tap("Real-time backup")
 time.sleep(3)
+print("Initial watch:",adb("shell","cmd","jobscheduler","get-job-state",PACKAGE,"72351"),flush=True)
 adb("shell","input","keyevent","KEYCODE_HOME")
 
 # Use the emulator modem to exercise ring and disconnect broadcasts without a network call.
@@ -57,6 +66,8 @@ time.sleep(5)
 result = adb("shell","content","update","--uri",uri,"--where","date="+str(stamp+1),"--bind","duration:l:487")
 assert "Error" not in result, result
 time.sleep(18)
+print("Synthetic provider rows:",adb("shell","content","query","--uri",uri,"--projection","date:type:duration"),flush=True)
+print("Backup jobs:",subprocess.check_output(["adb","shell","dumpsys","jobscheduler",PACKAGE],text=True)[-8000:],flush=True)
 
 adb("shell","pm","revoke",PACKAGE,"android.permission.READ_CALL_LOG")
 adb("shell","am","start","-W","-n",PACKAGE+"/.MainActivity")
