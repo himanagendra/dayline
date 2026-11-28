@@ -43,7 +43,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" distribution/Dayline.apk distribution/Dayline.apk.sha256 --verify-tag --latest --title "Dayline ${RELEASE_TAG#v}" --notes "Signed Android APK for Android 8.0 and later. See the user guide in the repository for setup and features."
+            gh release create "$RELEASE_TAG" distribution/Dayline.apk distribution/Dayline.apk.sha256 --verify-tag --latest --title "Dayline ${RELEASE_TAG#v}" --notes-file - <<'NOTES'
+          **Install on Android 8.0 or later**
+
+          1. Under **Assets**, download **Dayline.apk** to your Android phone.
+          2. Open the completed download and choose **Install** or **Update**. If Android asks, allow installation from the browser or file manager you used.
+          3. Open Dayline and grant call-log access. Allow contacts access to see saved names.
+
+          The signed APK includes the complete app. Its small download size comes from using Android's built-in WebView. The SHA-256 file is provided for integrity checks.
+
+          [Installation help](https://github.com/himanagendra/dayline#install) · [Illustrated user guide](https://github.com/himanagendra/dayline/blob/main/docs/GUIDE.md)
+          NOTES
           fi
       - name: Publish APK to GitHub Packages
         env:
