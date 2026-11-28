@@ -238,9 +238,15 @@ function settingsScreen(){
     section('Daily backup')+'<div class="card backup"><div class="line"><b>Automatic backup</b><button class="switch" role="switch" aria-label="Automatic backup" aria-checked="'+!!options.enabled+'" data-do="'+(options.enabled?'disableBackup':'backupTime')+'"><span></span></button></div>'+
     '<p>Keep call history and contact cards on this phone. Saved calls stay in your calendar as Android removes older entries.</p>'+backup+
     (options.enabled?'<p>Next backup · '+new Date(options.due).toLocaleString()+'<br>Android may delay it to save battery.</p>':'')+
-    '<div class="backupInfo">'+(options.last?'<b>Last backup</b><br>'+new Date(options.last).toLocaleString()+'<br>'+plural(options.calls,'call')+' · '+plural(options.people,'contact'):'No backup yet')+'</div>'+
+    '<div class="line backupInfo"><b>Real-time backup</b><button class="switch" role="switch" aria-label="Real-time backup" aria-checked="'+!!options.rtEnabled+'" data-do="realtime"><span></span></button></div>'+
+    '<p>Save the current log and capture new or updated calls when Android writes them. Works independently of the daily contact backup.</p>'+
+    (options.rtEnabled?'<p>'+(!options.rtPhone?'Call-log monitoring is on. Phone permission also enables ringing and disconnect checks.<br>':'')+
+      (options.rtRing?'Last ring detected · '+new Date(options.rtRing).toLocaleString()+'<br>':'')+
+      (options.rtLast?'Last call-log check · '+new Date(options.rtLast).toLocaleString():'Waiting for the first call-log check.')+'</p>':'')+
+    (options.rtEnabled&&options.rtProblem?'<p role="alert">'+esc(options.rtProblem)+'</p>':'')+
+    '<div class="backupInfo">'+(options.last?'<b>Last backup</b><br>'+new Date(options.last).toLocaleString()+'<br>'+plural(options.calls,'call')+' · '+plural(options.people,'contact'):options.calls?plural(options.calls,'call')+' archived · No full contact backup yet':'No backup yet')+'</div>'+
     (options.problem?'<p role="alert">'+esc(options.problem)+'</p>':'')+'<div class="choices"><button class="chip" data-do="backupNow" '+(options.writing?'disabled':'')+'>'+(options.writing?'Backing up…':'Back up now')+'</button>'+
-    (options.last?'<button class="chip" data-do="exportCopy">Export a copy</button>':'')+'</div><p class="fine">The archive is stored in Dayline. Export a copy to keep it if you uninstall the app.</p></div>'+
+    (options.last||options.calls?'<button class="chip" data-do="exportCopy">Export a copy</button>':'')+'</div><p class="fine">The archive is stored in Dayline. Export a copy to keep it if you uninstall the app.</p></div>'+
     section('Share Dayline')+'<div class="card backup"><p>Send someone the download link for the latest Android app.</p><button class="chip" data-do="shareApp">Share download link</button></div>';
 }
 function fullLog(){
@@ -302,6 +308,7 @@ document.addEventListener('click',e=>{
   }
   switch(a.do){
     case 'settings':move({settings:true},true);break;
+    case 'realtime':PhoneApp.realtime(!options.rtEnabled);break;
     case 'backupTime':PhoneApp.backupTime();break;
     case 'disableBackup':PhoneApp.disableBackup();break;
     case 'backupNow':PhoneApp.backupNow();break;

@@ -29,3 +29,4 @@ adb shell pm grant "$pkg" android.permission.READ_CONTACTS
 adb shell am force-stop "$pkg"
 adb shell am start -W -n "$pkg/.MainActivity"
 wait_for_text 'Call calendar'
+python3 .github/scripts/check-realtime.py

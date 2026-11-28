@@ -55,7 +55,10 @@ final class Archive extends SQLiteOpenHelper {
                 JSONArray archived=new JSONArray(c.getString(1));
                 JSONArray live=events.get(key);
                 if(live==null)events.put(key,archived);
-                else if(archived.length()>6)live.put(6,archived.getString(6));
+                else if(archived.length()>6){
+                    live.put(6,archived.getString(6));
+                    if(archived.length()>7)live.put(7,archived.getString(7));
+                }
             }
         }
         try (Cursor c=db.rawQuery("SELECT person FROM people",null)) {
@@ -68,7 +71,7 @@ final class Archive extends SQLiteOpenHelper {
 
     synchronized void export(android.net.Uri destination) throws Exception {
         SQLiteDatabase db=getReadableDatabase();
-        if(!stats().has("last"))throw new IOException("No backup yet");
+        if(!stats().has("last") && DatabaseUtils.queryNumEntries(db,"calls")==0)throw new IOException("No backup yet");
         try (java.io.OutputStream target=context.getContentResolver().openOutputStream(destination,"wt")) {
             if(target==null)throw new IOException("Destination unavailable");
             try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(target)){
@@ -78,6 +81,7 @@ final class Archive extends SQLiteOpenHelper {
                         JSONArray a=new JSONArray(c.getString(0));
                         JSONObject rec=new JSONObject().put("startMillis",a.getLong(0)).put("seconds",a.getLong(1))
                                 .put("type",a.getInt(2)).put("number",a.getString(3)).put("presentation",a.getInt(4)).put("region",a.getString(5));
+                        if(a.length()>7)rec.put("contactName",a.getString(7));
                         zip.write((rec.toString()+"\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     }
                 }
@@ -94,6 +98,52 @@ final class Archive extends SQLiteOpenHelper {
         }
     }
 
+    private boolean writeCalls(SQLiteDatabase db,CallStore live,Map<String,JSONArray> events,
+                               java.util.function.BooleanSupplier cancelled) throws Exception {
+        for(Map.Entry<String,JSONArray> event:events.entrySet()){
+            if(cancelled.getAsBoolean())return false;
+            JSONArray record=event.getValue();
+            String owner=live.currentContact(record);
+            String name=live.contactName(owner);
+            String previous=null;
+            try(Cursor old=db.rawQuery("SELECT record FROM calls WHERE event=?",new String[]{event.getKey()})){
+                if(old.moveToFirst()){
+                    previous=old.getString(0);
+                    JSONArray prior=new JSONArray(previous);
+                    if(prior.length()>6){
+                        owner=prior.getString(6);
+                        name=live.contactName(owner);
+                        if(name==null)name=prior.optString(7,"");
+                    }
+                }
+            }
+            if(owner!=null && !owner.isEmpty()){
+                record.put(6,owner);
+                if(name!=null && !name.isEmpty())record.put(7,name);
+            }
+            String value=record.toString();
+            if(!value.equals(previous))
+                db.execSQL("INSERT OR REPLACE INTO calls(event,record) VALUES(?,?)",new Object[]{event.getKey(),value});
+        }
+        return true;
+    }
+
+    synchronized boolean captureCalls(java.util.function.BooleanSupplier cancelled) throws Exception {
+        CallStore live=new CallStore(context);
+        Map<String,JSONArray> events=live.events();
+        if(cancelled.getAsBoolean())return false;
+        if(context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS)==android.content.pm.PackageManager.PERMISSION_GRANTED){
+            try{live.phoneContacts();}catch(RuntimeException ignored){/* Call rows can be saved without names. */}
+        }
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransactionNonExclusive();
+        try{
+            if(!writeCalls(db,live,events,cancelled)||cancelled.getAsBoolean())return false;
+            db.setTransactionSuccessful();
+            return true;
+        }finally{db.endTransaction();}
+    }
+
     synchronized boolean capture(boolean automatic, java.util.function.BooleanSupplier cancelled) throws Exception {
         SQLiteDatabase db=getWritableDatabase();
         final String day=LocalDate.now().toString();
@@ -105,20 +155,7 @@ final class Archive extends SQLiteOpenHelper {
         db.beginTransactionNonExclusive();
         try (Cursor contacts=context.getContentResolver().query(Contacts.CONTENT_URI,fields,null,null,null)) {
             if(contacts==null) throw new IOException("Contacts unavailable");
-            for(Map.Entry<String,JSONArray> event:events.entrySet()){
-                JSONArray record=event.getValue();
-                String owner=live.currentContact(record);
-                try(Cursor old=db.rawQuery("SELECT record FROM calls WHERE event=?",new String[]{event.getKey()})){
-                    if(old.moveToFirst()){
-                        JSONArray prior=new JSONArray(old.getString(0));
-                        if(prior.length()>6)owner=prior.getString(6);
-                    }
-                }
-                if(owner!=null && !owner.isEmpty())record.put(6,owner);
-                String value=record.toString();
-                db.execSQL("INSERT OR IGNORE INTO calls(event,record) VALUES(?,?)",new Object[]{event.getKey(),value});
-                db.execSQL("UPDATE calls SET record=? WHERE event=? AND record<>?",new Object[]{value,event.getKey(),value});
-            }
+            if(!writeCalls(db,live,events,cancelled))return false;
             while(contacts.moveToNext()){
                 if(cancelled.getAsBoolean()) return false;
                 String lookup=contacts.getString(0);

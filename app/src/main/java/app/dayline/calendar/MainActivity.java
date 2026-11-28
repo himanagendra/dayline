@@ -144,6 +144,9 @@ public class MainActivity extends Activity {
             SharedPreferences p=DailyBackup.prefs(MainActivity.this);
             try{
                 JSONObject j=Archive.get(MainActivity.this).stats();
+                j.put("rtEnabled",RealtimeBackup.enabled(MainActivity.this)).put("rtLast",p.getLong("rtLast",0))
+                        .put("rtRing",p.getLong("rtRing",0)).put("rtProblem",p.getString("rtProblem",""))
+                        .put("rtPhone",checkSelfPermission(Manifest.permission.READ_PHONE_STATE)==PackageManager.PERMISSION_GRANTED);
                 return j.put("theme",p.getString("theme","grove")).put("metric",p.getString("metric","both"))
                         .put("enabled",p.getBoolean("enabled",false)).put("minute",p.getInt("minute",120))
                         .put("due",p.getBoolean("enabled",false)?DailyBackup.due(MainActivity.this):0)
@@ -156,6 +159,20 @@ public class MainActivity extends Activity {
             if(!valid)return;
             DailyBackup.prefs(MainActivity.this).edit().putString(key,value).apply();
             if("theme".equals(key))runOnUiThread(MainActivity.this::applyTheme);
+        }
+        @JavascriptInterface public void realtime(boolean on){
+            runOnUiThread(()->{
+                if(!on){RealtimeBackup.configure(MainActivity.this,false);scheduleRefresh();return;}
+                if(!RealtimeBackup.canRead(MainActivity.this)){
+                    notice("Allow call-log access, then turn on real-time backup.");
+                    permissions(false);
+                    return;
+                }
+                RealtimeBackup.configure(MainActivity.this,true);
+                if(checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{Manifest.permission.READ_PHONE_STATE},2);
+                scheduleRefresh();
+            });
         }
         @JavascriptInterface public void backupTime(){
             runOnUiThread(()->{
@@ -256,7 +273,7 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(request, permissions, results);
         observe(); scheduleRefresh();
     }
-    @Override protected void onResume() { super.onResume(); active = true; DailyBackup.ensure(this,false);
+    @Override protected void onResume() { super.onResume(); active = true; DailyBackup.ensure(this,false);RealtimeBackup.ensure(this,true);
         if(pendingBackupTime && canBackup()){pendingBackupTime=false;new Actions().backupTime();} observe(); scheduleRefresh(); }
     @Override protected void onPause() {
         active = false; handler.removeCallbacks(refresh); observe(); super.onPause();

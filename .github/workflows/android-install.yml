@@ -6,6 +6,7 @@ on:
       - distribution/Dayline.apk
       - .github/workflows/android-install.yml
       - .github/scripts/check-install.sh
+      - .github/scripts/check-realtime.py
   workflow_dispatch:
 permissions:
   contents: read

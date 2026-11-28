@@ -82,6 +82,6 @@ public class DailyBackup extends JobService {
     @Override public void onDestroy(){worker.shutdown();super.onDestroy();}
 
     public static class Reschedule extends BroadcastReceiver {
-        @Override public void onReceive(Context c,Intent i){ensure(c,true);}
+        @Override public void onReceive(Context c,Intent i){ensure(c,true);RealtimeBackup.ensure(c,true);}
     }
 }

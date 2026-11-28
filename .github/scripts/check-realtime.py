@@ -1,0 +1,79 @@
+"""Exercise the shipped APK and Android call provider on the disposable CI emulator."""
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+PACKAGE = "app.dayline.calendar"
+
+def adb(*args):
+    return subprocess.check_output(["adb", *map(str, args)], text=True, timeout=30)
+
+def tree():
+    output = adb("exec-out", "uiautomator", "dump", "/dev/stdout")
+    return ET.fromstring(output.split("</hierarchy>")[0] + "</hierarchy>")
+
+def find(text):
+    for _ in range(6):
+        for node in tree().iter("node"):
+            if any(text in node.get(key, "") for key in ("content-desc", "text")):
+                return node
+        time.sleep(.5)
+    raise AssertionError("Missing control: " + text)
+
+def tap(text):
+    node = find(text)
+    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+    adb("shell", "input", "tap", (left + right) // 2, (top + bottom) // 2)
+
+def scroll():
+    w, h = map(int, re.findall(r"\d+", adb("shell","wm","size").splitlines()[-1]))
+    adb("shell","input","swipe",w//2,h*3//4,w//2,h//3,350)
+
+assert adb("shell","getprop","ro.kernel.qemu").strip() == "1", "Emulator only"
+adb("shell","pm","grant",PACKAGE,"android.permission.READ_PHONE_STATE")
+tap("Settings")
+scroll()
+tap("Real-time backup")
+time.sleep(3)
+adb("shell","input","keyevent","KEYCODE_HOME")
+
+# Use the emulator modem to exercise ring and disconnect broadcasts without a network call.
+adb("emu","gsm","call","5550107")
+time.sleep(3)
+adb("emu","gsm","cancel","5550107")
+time.sleep(4)
+
+# Delayed writes and corrections also occur without telephony broadcasts (e.g. a dialer update).
+# These two unmistakable test rows must survive revocation of access to the live collection.
+uri = "content://call_log/calls"
+stamp = int(time.time() * 1000) - 3600000
+for i, kind in enumerate([3, 2]):
+    result = adb("shell","content","insert","--uri",uri,
+        "--bind","number:s:555010"+str(i),"--bind","date:l:"+str(stamp+i),
+        "--bind","duration:l:0","--bind","type:i:"+str(kind),"--bind","presentation:i:1")
+    assert "Error" not in result, result
+time.sleep(5)
+result = adb("shell","content","update","--uri",uri,"--where","date="+str(stamp+1),"--bind","duration:l:487")
+assert "Error" not in result, result
+time.sleep(18)
+
+adb("shell","pm","revoke",PACKAGE,"android.permission.READ_CALL_LOG")
+adb("shell","am","start","-W","-n",PACKAGE+"/.MainActivity")
+tap("Call log")
+tap("Outgoing")
+find("8m 7s")
+assert find("1 call · Latest first") is not None
+tap("Missed")
+find("5550100")
+tap("Calendar")
+tap("Settings")
+scroll()
+find("Last ring detected")
+tap("Real-time backup")
+time.sleep(1)
+# Both alternating content watchers must be removed when disabled.
+for job in (72351,72352):
+    result=subprocess.run(["adb","shell","cmd","jobscheduler","get-job-state",PACKAGE,str(job)],capture_output=True,text=True)
+    assert "waiting" not in result.stdout and "ready" not in result.stdout
+print("Verified ringing, archived missed/outgoing calls, late duration update, deduplication, and disable.")

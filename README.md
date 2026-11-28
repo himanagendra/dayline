@@ -19,7 +19,7 @@ The screenshots use fictional names, masked numbers and generated calls.
 - **Browse by date.** Switch between Month, Week and Day. Each period has call counts and total talk time. The calendar starts at the earliest available live or archived call.
 - **Find a person.** Search by name or number. Open a caller to see their all-time count, talk time and individual calls.
 - **Inspect a busy day.** Sort callers by latest call, cumulative talk time or name. Expand the timeline to see individual entries.
-- **Keep older history.** Back up manually or choose a daily time. The calendar reads the on-device archive together with the live log, matching overlapping records. Export a ZIP containing call records and contact cards.
+- **Keep older history.** Back up manually, choose a daily time for calls and contacts, or enable **Real-time backup** to save call-log changes throughout the day. The calendar reads the on-device archive together with the live log, matching overlapping records. Export a ZIP containing call records and contact cards.
 - **Personalize and share.** Choose one of six themes and the figures underneath each date. Share the latest APK download link from Settings.
 
 ## Install

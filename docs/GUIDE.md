@@ -43,6 +43,10 @@ Tap the **gear beside Today**. Select Grove, Black & white, Pure black, Graphite
 3. Continue using Calendar, People and Call log normally. Dayline combines the saved archive with current records. Repeated backups update overlapping calls and contact cards. Turning off automatic backup preserves the existing archive.
 4. Tap **Export a copy** and select a destination to keep a ZIP outside the app. It contains `calls.jsonl` with one call per line and `contacts.vcf` with contact cards. A copy saved outside Dayline survives clearing app data or uninstalling. Treat it as personal information.
 
+**Real-time backup** is a separate switch under **Automatic backup**. Turning it on saves the call log already on the phone. It then watches for Android to add or update a call and saves its recorded type and duration. Allow the optional Phone permission for extra checks at ringing, answering and disconnect. Missed, declined and outgoing calls are included when the dialer logs them. A ring by itself does not establish an answered call or a talk duration.
+
+The daily schedule still controls the full contact-card backup. With real-time backup alone, you can export archived call rows and any previously backed-up cards. Switching real-time backup off keeps the archive. Android can delay background work, particularly when the phone is idle or background use is restricted. After a force-stop, open Dayline again so it can catch up from the available call log.
+
 The first backup can capture only the history Android still exposes. Dayline reads its internal archive automatically. The exported ZIP is for safekeeping or use with other tools. This version has no ZIP import screen.
 
 ## Share Dayline

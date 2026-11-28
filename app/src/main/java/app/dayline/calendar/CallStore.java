@@ -74,6 +74,10 @@ final class CallStore {
         return result;
     }
 
+    String contactName(String id){
+        JSONObject p=people.get(id);
+        return p==null?null:p.optString("name");
+    }
     String currentContact(JSONArray rec) throws JSONException {
         if(rec.getInt(4)!=Calls.PRESENTATION_ALLOWED)return null;
         String raw=rec.getString(3);
@@ -125,6 +129,8 @@ final class CallStore {
             } else {
                 String key=numberKey(raw,rec.getString(5));
                 id=rec.optString(6,"");
+                if(!people.containsKey(id) && rec.length()>7 && id.startsWith("contact:"))
+                    people.put(id,new JSONObject().put("id",id).put("name",rec.getString(7)));
                 if(!people.containsKey(id))id=currentContact(rec);
                 if(id==null) id=archivedNumbers.get(key);
                 if(id==null || id.isEmpty()) id="number:"+key;
