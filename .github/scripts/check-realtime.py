@@ -15,7 +15,7 @@ def tree():
 
 def find(text, clickable=False):
     labels=[]
-    for _ in range(8):
+    for _ in range(10):
         try:
             nodes=list(tree().iter("node"))
         except ET.ParseError:
@@ -25,26 +25,41 @@ def find(text, clickable=False):
         matches=[n for n in nodes if any(text in n.get(k,"") for k in ("content-desc","text"))]
         if clickable:
             matches=[n for n in matches if n.get("clickable")=="true" and n.get("enabled")=="true"]
-        if matches:return matches[0]
+        if matches:
+            return next((n for n in matches if text in [n.get("text"),n.get("content-desc")]),matches[0])
+        if text=="Real-time backup":scroll()
         time.sleep(.5)
     raise AssertionError(f"Missing control: {text}; synthetic emulator screen: {labels}")
 
 def tap(text):
-    node = find(text,True)
-    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
-    adb("shell", "input", "tap", (left + right) // 2, (top + bottom) // 2)
+    node=find(text,True)
+    left,top,right,bottom=map(int,re.findall(r"\d+",node.get("bounds")))
+    print("Tap",text,node.get("class"),node.get("bounds"),flush=True)
+    adb("shell","input","tap",(left+right)//2,(top+bottom)//2)
+    time.sleep(.6)
 
 def scroll():
-    w, h = map(int, re.findall(r"\d+", adb("shell","wm","size").splitlines()[-1]))
-    adb("shell","input","swipe",w//2,h*3//4,w//2,h//3,350)
+    w,h=map(int,re.findall(r"\d+",adb("shell","wm","size").splitlines()[-1]))
+    adb("shell","input","swipe",w//2,h*2//3,w//2,h//3,700)
+    time.sleep(.8)
 
 assert adb("shell","getprop","ro.kernel.qemu").strip() == "1", "Emulator only"
 adb("shell","pm","grant",PACKAGE,"android.permission.READ_PHONE_STATE")
 tap("Settings")
-scroll()
+find("Under each date")
 tap("Real-time backup")
-time.sleep(3)
-print("Initial watch:",adb("shell","cmd","jobscheduler","get-job-state",PACKAGE,"72351"),flush=True)
+time.sleep(2)
+armed=False
+for job in (72351,72352):
+    check=subprocess.run(["adb","shell","cmd","jobscheduler","get-job-state",PACKAGE,str(job)],capture_output=True,text=True)
+    if check.returncode==0:armed=True
+if not armed:
+    print("Synthetic emulator UI after tap:", [(n.get("text"),n.get("content-desc"),n.get("bounds"),n.get("checked")) for n in tree().iter("node") if n.get("text") or n.get("content-desc")],flush=True)
+    # A WebView may report accessibility bounds for a control behind the fixed bottom bar.
+    scroll()
+    tap("Real-time backup")
+    time.sleep(3)
+    assert any(subprocess.run(["adb","shell","cmd","jobscheduler","get-job-state",PACKAGE,str(j)],capture_output=True).returncode==0 for j in (72351,72352)), "Real-time backup was not armed"
 adb("shell","input","keyevent","KEYCODE_HOME")
 
 # Use the emulator modem to exercise ring and disconnect broadcasts without a network call.
@@ -79,7 +94,7 @@ tap("Missed")
 find("5550100")
 tap("Calendar")
 tap("Settings")
-scroll()
+find("Under each date")
 find("Last ring detected")
 tap("Real-time backup")
 time.sleep(1)
